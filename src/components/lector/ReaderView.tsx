@@ -653,10 +653,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     {renderedContent}
                   </blockquote>
                 ) : b.t === 'li' ? (
-                  <p
-                    data-b={idx}
-                    className="flex-1 min-w-0 m-0 pl-5 relative"
-                  >
+                  <p className="flex-1 min-w-0 m-0 pl-5 relative">
                     <span
                       aria-hidden="true"
                       className="absolute left-0 font-sans text-sm"
@@ -664,7 +661,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     >
                       {b.m || '•'}
                     </span>
-                    {renderedContent}
+                    {/* data-b envuelve solo el texto: la viñeta no debe contar en las posiciones del subrayado */}
+                    <span data-b={idx}>{renderedContent}</span>
                   </p>
                 ) : (
                   <p data-b={idx} className="flex-1 min-w-0 m-0">

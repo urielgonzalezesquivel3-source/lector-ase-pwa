@@ -182,14 +182,17 @@ export function syncReadingCardsToDb(
   tarjetasRaw: string
 ): Record<string, SpacedCard> {
   const db = loadCardsDb();
-  if (!tarjetasRaw || !tarjetasRaw.trim() || readingId === 'ASE-L000') {
-    // Still allow demo cards in memory/localStorage under ASE-L000 without polluting real readings if real cards exist
-    if (readingId === 'ASE-L000' && Object.keys(db).length > 0) return db;
-  }
-  if (!tarjetasRaw || !tarjetasRaw.trim()) return db;
+  // La lectura de bienvenida es una demostración: sus tarjetas no se mezclan con las tuyas.
+  if (readingId === 'ASE-L000' || !tarjetasRaw || !tarjetasRaw.trim()) return db;
 
   const today = dstr(new Date());
   let changed = false;
+  Object.keys(db).forEach((id) => {
+    if (db[id].lect === 'ASE-L000') {
+      delete db[id];
+      changed = true;
+    }
+  });
   parseCards(tarjetasRaw).forEach((c) => {
     const id = hashCardId(`${readingId}|${c.front}`);
     if (!db[id]) {

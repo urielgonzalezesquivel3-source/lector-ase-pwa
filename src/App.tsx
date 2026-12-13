@@ -34,6 +34,7 @@ import {
   loadFieldTracker,
   loadReadingStore,
   loadUIPrefs,
+  lsSet,
   randomId,
   saveCachedLibrary,
   saveCardsDb,
@@ -198,6 +199,15 @@ export function App() {
       setReadingStores((prevMap) => {
         const current = prevMap[activeReading.id] || loadReadingStore(activeReading.id);
         const computed = updater(current);
+        // Abrir o desplazarse no es editar: si cambiara la fecha, un equipo atrasado pisaría al otro.
+        if (computed === current) return prevMap;
+        const soloPosicion = (Object.keys(computed) as Array<keyof ReadingStoreState>).every(
+          (k) => k === 'pos' || computed[k] === current[k]
+        );
+        if (soloPosicion) {
+          lsSet(`ase.lect.${activeReading.id}`, computed);
+          return { ...prevMap, [activeReading.id]: computed };
+        }
         const persisted = saveReadingStore(activeReading.id, computed);
         scheduleCloudStatePush(activeReading.id, persisted);
         return { ...prevMap, [activeReading.id]: persisted };
@@ -230,6 +240,28 @@ export function App() {
     setCaptures(loadExpressCaptures());
   }, [activeReading.id]);
 
+  // Al abrir la app o volver a ella, trae lo guardado desde otro equipo antes de que edites aquí.
+  const lastPullRef = useRef(0);
+  useEffect(() => {
+    if (!driveSettings.scriptUrl.trim() || !driveSettings.secretToken.trim()) return;
+    const pull = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastPullRef.current < 60000) return;
+      lastPullRef.current = Date.now();
+      syncLatestReadingFromDrive(driveSettings)
+        .then(() => reloadAllLocalState())
+        .catch(() => {
+          lastPullRef.current = 0; // sin conexión: se reintenta al volver
+        });
+    };
+    pull();
+    document.addEventListener('visibilitychange', pull);
+    window.addEventListener('online', pull);
+    return () => {
+      document.removeEventListener('visibilitychange', pull);
+      window.removeEventListener('online', pull);
+    };
+  }, [driveSettings, reloadAllLocalState]);
+
   // Sync latest PUENTE_VIVO_ASE & historical highlights from Google Drive
   const handleSyncFromDrive = useCallback(
     async (overrideSettings?: DriveSettings) => {
@@ -240,25 +272,29 @@ export function App() {
         return;
       }
       setIsSyncingDrive(true);
+      lastPullRef.current = Date.now();
       try {
         const res = await syncLatestReadingFromDrive(cfg);
         if (res.readings) {
           setDriveReadings(res.readings);
         }
 
-        let nextReadingId = activeReading.id;
+        // Se calcula antes de setLibrary: React ejecuta esa función más tarde y el ID llegaba tarde.
+        const parsed =
+          res.activeReading && res.activeReading.content.trim()
+            ? buildParsedReading(
+                res.activeReading.content,
+                res.activeReading.id,
+                res.activeReading.title,
+                res.activeReading.viewUrl || '',
+                res.activeReading.modifiedTime || ''
+              )
+            : null;
+        const nextReadingId = parsed ? parsed.id : activeReading.id;
         setLibrary((prev) => {
           const nextReadings = { ...prev.readings };
           const nextOrder = [...prev.order];
-          if (res.activeReading && res.activeReading.content.trim()) {
-            const parsed = buildParsedReading(
-              res.activeReading.content,
-              res.activeReading.id,
-              res.activeReading.title,
-              res.activeReading.viewUrl || '',
-              res.activeReading.modifiedTime || ''
-            );
-            nextReadingId = parsed.id;
+          if (parsed && res.activeReading) {
             nextReadings[parsed.id] = {
               id: parsed.id,
               title: parsed.title,
@@ -301,9 +337,8 @@ export function App() {
           ...prev,
           [nextReadingId]: loadReadingStore(nextReadingId),
         }));
-        if (res.activeReading?.content) {
-          const parsedActive = buildParsedReading(res.activeReading.content, nextReadingId);
-          setCardsDb(syncReadingCardsToDb(parsedActive.id, parsedActive.tarjetas));
+        if (parsed) {
+          setCardsDb(syncReadingCardsToDb(parsed.id, parsed.tarjetas));
         } else {
           setCardsDb(loadCardsDb());
         }

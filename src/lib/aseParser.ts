@@ -808,14 +808,7 @@ export function buildEntry(o: {
   blockCodes?: string[];
 }): string {
   const sortedHl = [...o.hl].sort((a, b) => a.b - b.b || a.s - b.s);
-  const codeFor = (h: HighlightItem) => {
-    const c = h.pCode || (o.blockCodes && o.blockCodes[h.b]) || '';
-    if (!c) return '';
-    // Avoid duplicating [P09] if the highlighted text already starts with [P09] or P09]
-    if (new RegExp(`^\\[?${c}\\]`, 'i').test(h.text.trim())) return '';
-    return `[${c}] `;
-  };
-
+  // La plantilla original no antepone números de párrafo: los calculados no coinciden con los de la lectura.
   const L: string[] = [];
   L.push('');
   L.push('=== REPORTE DE SESIÓN ENVIADO POR CLAUDE PARA GEMINI ===');
@@ -826,14 +819,14 @@ export function buildEntry(o: {
   L.push('1. [SUBRAYADOS DE URIEL EN EL LECTOR]:');
   if (!sortedHl.length) L.push('- (sin subrayados)');
   sortedHl.forEach((h) => {
-    L.push('- ' + codeFor(h) + '"' + h.text + '"');
+    L.push('- "' + h.text + '"');
   });
   L.push('');
   L.push('2. [ANOTACIONES AL MARGEN DE URIEL]:');
   const notes = sortedHl.filter((h) => h.note && h.note.trim());
   if (!notes.length) L.push('- (sin anotaciones)');
   notes.forEach((h) => {
-    L.push('- ' + codeFor(h) + 'Sobre "' + h.text + '": ' + h.note.trim());
+    L.push('- Sobre "' + h.text + '": ' + h.note.trim());
   });
   L.push('');
   L.push('3. [RECUERDO LIBRE DE URIEL]:');
