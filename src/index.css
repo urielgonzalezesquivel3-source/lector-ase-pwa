@@ -1,0 +1,240 @@
+@import "tailwindcss";
+
+/* =========================================================================
+   LECTOR ASE · EDITORIAL NOCTURNAL DESIGN SYSTEM (Kindle / Readwise Dark)
+   Zero eye strain for 60–80 min reading + 5s glanceability in Field Mode.
+   ========================================================================= */
+
+:root {
+  color-scheme: dark light;
+  --ase-bg: #0b0e14;
+  --ase-bg-elevated: #121722;
+  --ase-surface: #151b28;
+  --ase-surface-2: #1d2536;
+  --ase-border: #283246;
+  --ase-border-subtle: #1e2738;
+  --ase-fg: #e8ecf4;
+  --ase-fg-muted: #a6b2c8;
+  --ase-fg-faint: #73819c;
+  --ase-accent: #e5b84b;
+  --ase-accent-ink: #171102;
+  --ase-accent-soft: rgba(229, 184, 75, 0.14);
+  --ase-ui: #7daeff;
+  --ase-ui-ink: #071124;
+  --ase-hl: rgba(229, 184, 75, 0.27);
+  --ase-hl-border: rgba(229, 184, 75, 0.65);
+  --ase-hint-bg: #1f190d;
+  --ase-hint-border: #554216;
+  --ase-hint-fg: #f7e3b0;
+  --ase-ok: #5dd899;
+  --ase-warn: #f6ad55;
+  --ase-bad: #f67e7e;
+
+  --ase-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --ase-serif: 'Source Serif 4', 'Charter', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+
+  --read-size: 19px;
+  --read-lh: 1.72;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  accent-color: var(--ase-accent);
+  scrollbar-color: #36435c #10151f;
+}
+
+:root[data-ase="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-ase="sepia"] {
+  color-scheme: light;
+  --ase-bg: #f3e9d4;
+  --ase-bg-elevated: #efe2c8;
+  --ase-surface: #faf3e3;
+  --ase-surface-2: #eadcc0;
+  --ase-border: #d2bfa0;
+  --ase-border-subtle: #dfd0b4;
+  --ase-fg: #292015;
+  --ase-fg-muted: #584730;
+  --ase-fg-faint: #7b674b;
+  --ase-accent: #9a6312;
+  --ase-accent-ink: #fff9ed;
+  --ase-accent-soft: rgba(154, 99, 18, 0.13);
+  --ase-ui: #6f4410;
+  --ase-ui-ink: #fff8ea;
+  --ase-hl: rgba(212, 152, 38, 0.32);
+  --ase-hl-border: rgba(164, 110, 14, 0.7);
+  --ase-hint-bg: #f9eccb;
+  --ase-hint-border: #d4b263;
+  --ase-hint-fg: #463105;
+  --ase-ok: #236e3b;
+  --ase-warn: #944f00;
+  --ase-bad: #a12820;
+  scrollbar-color: #bfa984 #efe2c8;
+}
+
+:root[data-ase="light"] {
+  color-scheme: light;
+  --ase-bg: #f5f7fb;
+  --ase-bg-elevated: #eef1f7;
+  --ase-surface: #ffffff;
+  --ase-surface-2: #e8edf6;
+  --ase-border: #cfd7e6;
+  --ase-border-subtle: #dfe5f0;
+  --ase-fg: #121722;
+  --ase-fg-muted: #424e63;
+  --ase-fg-faint: #67748b;
+  --ase-accent: #b77908;
+  --ase-accent-ink: #ffffff;
+  --ase-accent-soft: rgba(183, 121, 8, 0.12);
+  --ase-ui: #1e50d4;
+  --ase-ui-ink: #ffffff;
+  --ase-hl: rgba(242, 194, 58, 0.38);
+  --ase-hl-border: rgba(196, 143, 12, 0.75);
+  --ase-hint-bg: #fff5d8;
+  --ase-hint-border: #e0c167;
+  --ase-hint-fg: #483400;
+  --ase-ok: #0f7844;
+  --ase-warn: #995100;
+  --ase-bad: #b5261e;
+  scrollbar-color: #b4bfd2 #eef1f7;
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--ase-border);
+    border-radius: 5px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--ase-bg);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--ase-bg);
+  color: var(--ase-fg);
+  font-family: var(--ase-sans);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
+}
+
+/* Safe-area status bar curtain for black-translucent iOS PWA */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--safe-top);
+  background: var(--ase-bg);
+  z-index: 50;
+  pointer-events: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ase-ui);
+  outline-offset: 2px;
+}
+
+/* Editorial Reader Typography */
+.ase-reader-article {
+  font-family: var(--ase-serif);
+  font-size: var(--read-size);
+  line-height: var(--read-lh);
+  color: var(--ase-fg);
+  max-width: 66ch;
+  margin: 0 auto;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.ase-reader-article.is-sans {
+  font-family: var(--ase-sans);
+}
+
+.ase-reader-article mark {
+  background-color: var(--ase-hl);
+  color: inherit;
+  border-radius: 4px;
+  padding: 1px 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  cursor: pointer;
+  border-bottom: 1.5px solid var(--ase-hl-border);
+  transition: background-color 0.15s ease;
+}
+
+.ase-reader-article mark.has-note {
+  border-bottom: 2px solid var(--ase-ui);
+}
+
+.ase-reader-article mark.has-note::after {
+  content: "✎";
+  font-size: 0.72em;
+  margin-left: 3px;
+  color: var(--ase-ui);
+  vertical-align: super;
+  font-family: var(--ase-sans);
+}
+
+/* Modern Web Guidance: Native Modal Dialog & Scroll Containment */
+dialog:modal {
+  overscroll-behavior: contain;
+  background: var(--ase-surface);
+  color: var(--ase-fg);
+  border: 1px solid var(--ase-border);
+  padding: 0;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(4, 7, 13, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+/* Modern Web Guidance: Accessible Tab Indicator (WCAG 1.4.1 border underline, not color alone) */
+[role="tab"] {
+  position: relative;
+}
+
+[role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 8px 0 8px;
+  border-block-end: 3px solid var(--ase-accent);
+  border-radius: 3px 3px 0 0;
+}
+
+/* Horizontal hide-scrollbar utility for touch carousels & single-row tablists */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
