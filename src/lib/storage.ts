@@ -162,7 +162,8 @@ export function loadReadingStore(readingId: string): ReadingStoreState {
 }
 
 export function saveReadingStore(readingId: string, state: ReadingStoreState): ReadingStoreState {
-  const next = { ...state, ts: Date.now() };
+  // Siempre posterior a la versión de la que parte, aunque el reloj de otro equipo vaya adelantado.
+  const next = { ...state, ts: Math.max(Date.now(), (state.ts || 0) + 1) };
   lsSet(`ase.lect.${readingId}`, next);
   return next;
 }

@@ -10,6 +10,16 @@ import {
   lsSet,
   saveCardsDb,
 } from './storage';
+import {
+  confirmarSubida,
+  guardarBase,
+  leerBase,
+  leerPendientes,
+  lecturasEnEsteEquipo,
+  marcarPendiente,
+  tieneDatos,
+  unirEstados,
+} from './pendientes';
 
 export interface DriveSyncResponse {
   ok: boolean;
@@ -81,6 +91,8 @@ async function callAppsScript(
       token,
     }),
     redirect: 'follow',
+    // Sin límite, una petición colgada por mala señal dejaría detenidas las siguientes.
+    signal: AbortSignal.timeout?.(90000),
   });
 
   if (!res.ok) {
@@ -147,13 +159,9 @@ export async function saveRecuerdosSessionToDrive(
   }
 ): Promise<DriveSyncResponse> {
   const appDataUpdates: Record<string, string> = {};
-  if (params.readingState) {
-    appDataUpdates[`estado__lect-${params.readingId}.json`] = JSON.stringify({
-      id: params.readingId,
-      ts: params.readingState.ts || Date.now(),
-      json: JSON.stringify(params.readingState),
-      upd: new Date().toISOString(),
-    });
+  const estado = params.readingState?.ts ? params.readingState : undefined;
+  if (estado) {
+    appDataUpdates[`estado__lect-${params.readingId}.json`] = envolverEstado(params.readingId, estado);
   }
   if (params.cardsDb) {
     appDataUpdates['estado__tarjetas.json'] = JSON.stringify({
@@ -162,39 +170,44 @@ export async function saveRecuerdosSessionToDrive(
     });
   }
 
-  return callAppsScript(settings, {
+  const resp = await callAppsScript(settings, {
     action: 'save_session',
     readingId: params.readingId,
     title: params.title,
     content: params.content,
     appDataUpdates,
   });
+  if (estado) confirmarSubida(params.readingId, estado);
+  return resp;
 }
 
-export async function pushReadingStateToCloud(
-  settings: DriveSettings,
-  readingId: string,
-  readingState: ReadingStoreState
-): Promise<void> {
-  if (!settings.scriptUrl.trim() || !settings.secretToken.trim() || readingId === 'ASE-L000') {
-    return;
-  }
+function envolverEstado(readingId: string, state: ReadingStoreState): string {
+  return JSON.stringify({
+    id: readingId,
+    ts: state.ts || Date.now(),
+    json: JSON.stringify(state),
+    upd: new Date().toISOString(),
+  });
+}
+
+/** Sube en una sola petición todo lo que Drive todavía no confirma. */
+export async function subirPendientes(settings: DriveSettings): Promise<void> {
+  const estados = Object.keys(leerPendientes()).map((id) => [id, loadReadingStore(id)] as const);
+  if (!estados.length) return;
+
   const appDataUpdates: Record<string, string> = {
-    [`estado__lect-${readingId}.json`]: JSON.stringify({
-      id: readingId,
-      ts: readingState.ts || Date.now(),
-      json: JSON.stringify(readingState),
-      upd: new Date().toISOString(),
-    }),
     'estado__tarjetas.json': JSON.stringify({
       json: JSON.stringify(loadCardsDb()),
       upd: new Date().toISOString(),
     }),
   };
-  await callAppsScript(settings, {
-    action: 'push_app_data',
-    appDataUpdates,
+  estados.forEach(([id, state]) => {
+    if (state.ts || tieneDatos(state)) {
+      appDataUpdates[`estado__lect-${id}.json`] = envolverEstado(id, state);
+    }
   });
+  await callAppsScript(settings, { action: 'push_app_data', appDataUpdates });
+  estados.forEach(([id, state]) => confirmarSubida(id, state));
 }
 
 /**
@@ -207,6 +220,7 @@ export function mergeCloudAppDataIntoLocal(appData: Record<string, string>): {
 } {
   const mergedReadings: string[] = [];
   let mergedCards = 0;
+  const enDrive = new Set<string>();
 
   Object.entries(appData).forEach(([fileName, rawContent]) => {
     try {
@@ -234,18 +248,35 @@ export function mergeCloudAppDataIntoLocal(appData: Record<string, string>): {
         // Preserve historical ASE-L99 -> ASE-L018 mapping too
         const targetIds = readingId === 'ASE-L99' ? ['ASE-L99', 'ASE-L018'] : [readingId];
         targetIds.forEach((tid) => {
+          enDrive.add(tid);
+          const base = leerBase(tid);
+          // Respuesta atrasada (salió antes de nuestra última subida): no dice nada nuevo.
+          if (base && remoteTs < (base.ts || 0)) return;
           const local = loadReadingStore(tid);
-          const localHasData =
-            local.hl.length > 0 || !!local.recall.trim() || Object.keys(local.cardRes || {}).length > 0;
-          if (!localHasData || remoteTs > (local.ts || 0)) {
+          const localHasData = tieneDatos(local);
+          const sinSubir =
+            tid in leerPendientes() ||
+            (!base && tid === readingId && localHasData && (local.ts || 0) > remoteTs);
+          if (sinSubir) {
+            // Cambios de este equipo aún sin subir: se unen con lo de Drive en vez de pisarse.
+            lsSet(`ase.lect.${tid}`, unirEstados(base, local, remoteState));
+            marcarPendiente(tid);
+            mergedReadings.push(tid);
+          } else if (!localHasData || remoteTs > (local.ts || 0)) {
             lsSet(`ase.lect.${tid}`, remoteState);
             mergedReadings.push(tid);
           }
+          guardarBase(tid, remoteState);
         });
       }
     } catch {
       // skip malformed file
     }
+  });
+
+  // Lo escrito aquí que nunca llegó a Drive (antes no se reintentaba la subida).
+  lecturasEnEsteEquipo().forEach((id) => {
+    if (!enDrive.has(id) && !leerBase(id) && tieneDatos(loadReadingStore(id))) marcarPendiente(id);
   });
 
   return { mergedReadings, mergedCards };

@@ -21,10 +21,11 @@ import {
 } from './lib/aseParser';
 import {
   fetchSpecificDriveReading,
-  pushReadingStateToCloud,
+  subirPendientes,
   saveRecuerdosSessionToDrive,
   syncLatestReadingFromDrive,
 } from './lib/driveSync';
+import { leerPendientes, marcarAtrasados, marcarPendiente } from './lib/pendientes';
 import {
   loadCachedLibrary,
   loadCardsDb,
@@ -137,6 +138,10 @@ export function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
   const cloudPushTimerRef = useRef<number | undefined>(undefined);
+  const lastPullRef = useRef(0);
+  const syncRef = useRef<Promise<void> | null>(null);
+  const pideLecturaRef = useRef(false);
+  const repetirRef = useRef(false);
 
   const notify = useCallback(
     (message: string, actionLabel?: string, actionFn?: () => void) => {
@@ -177,22 +182,57 @@ export function App() {
     });
   }, []);
 
-  const scheduleCloudStatePush = useCallback(
-    (readingId: string, stateToPush: ReadingStoreState) => {
+  const reloadAllLocalState = useCallback(() => {
+    // Se descarta la copia en memoria de todas las lecturas: cada una se vuelve a leer del equipo.
+    setReadingStores({});
+    setCardsDb(loadCardsDb());
+    setTracker(loadFieldTracker());
+    setCasillero(loadCasillero());
+    setCaptures(loadExpressCaptures());
+  }, []);
+
+  // Una sola sincronización a la vez: lee Drive si hace falta (y une) y sube lo pendiente.
+  const sincronizar = useCallback(
+    (leer = false): Promise<void> => {
       if (!driveSettings.scriptUrl.trim() || !driveSettings.secretToken.trim()) {
-        return;
+        return Promise.resolve();
       }
-      window.clearTimeout(cloudPushTimerRef.current);
-      cloudPushTimerRef.current = window.setTimeout(() => {
-        void pushReadingStateToCloud(driveSettings, readingId, stateToPush).catch(
-          () => {
-            // stays safely persisted in localStorage offline
+      if (leer) pideLecturaRef.current = true;
+      repetirRef.current = true;
+      if (syncRef.current) return syncRef.current;
+
+      const correr = async () => {
+        try {
+          while (repetirRef.current) {
+            repetirRef.current = false;
+            const atrasados = Object.values(leerPendientes()).some(Boolean);
+            // Antes de subir algo atrasado, o tras un rato sin leer, se lee y se une:
+            // así no se pisa lo hecho en otro equipo.
+            if (pideLecturaRef.current || atrasados || Date.now() - lastPullRef.current > 300000) {
+              pideLecturaRef.current = false;
+              await syncLatestReadingFromDrive(driveSettings);
+              lastPullRef.current = Date.now();
+              reloadAllLocalState();
+            }
+            await subirPendientes(driveSettings);
+            if (atrasados) notify('Se subieron tus cambios pendientes');
           }
-        );
-      }, 2500);
+        } catch {
+          marcarAtrasados(); // sin señal: queda guardado en este equipo y se reintenta
+        } finally {
+          syncRef.current = null;
+        }
+      };
+      syncRef.current = Promise.resolve().then(correr);
+      return syncRef.current;
     },
-    [driveSettings]
+    [driveSettings, reloadAllLocalState, notify]
   );
+
+  const scheduleCloudStatePush = useCallback(() => {
+    window.clearTimeout(cloudPushTimerRef.current);
+    cloudPushTimerRef.current = window.setTimeout(() => void sincronizar(), 2500);
+  }, [sincronizar]);
 
   const handleUpdateReadingStore = useCallback(
     (updater: (prev: ReadingStoreState) => ReadingStoreState) => {
@@ -205,11 +245,16 @@ export function App() {
           (k) => k === 'pos' || computed[k] === current[k]
         );
         if (soloPosicion) {
-          lsSet(`ase.lect.${activeReading.id}`, computed);
+          // Se anota sobre lo guardado, que puede venir recién unido con lo de otro equipo.
+          lsSet(`ase.lect.${activeReading.id}`, {
+            ...loadReadingStore(activeReading.id),
+            pos: computed.pos,
+          });
           return { ...prevMap, [activeReading.id]: computed };
         }
         const persisted = saveReadingStore(activeReading.id, computed);
-        scheduleCloudStatePush(activeReading.id, persisted);
+        marcarPendiente(activeReading.id);
+        scheduleCloudStatePush();
         return { ...prevMap, [activeReading.id]: persisted };
       });
     },
@@ -229,38 +274,29 @@ export function App() {
     setDriveSettings(next);
   }, []);
 
-  const reloadAllLocalState = useCallback(() => {
-    setReadingStores((prev) => ({
-      ...prev,
-      [activeReading.id]: loadReadingStore(activeReading.id),
-    }));
-    setCardsDb(loadCardsDb());
-    setTracker(loadFieldTracker());
-    setCasillero(loadCasillero());
-    setCaptures(loadExpressCaptures());
-  }, [activeReading.id]);
-
-  // Al abrir la app o volver a ella, trae lo guardado desde otro equipo antes de que edites aquí.
-  const lastPullRef = useRef(0);
+  // Al abrir la app, al volver a ella y al recuperar la señal.
   useEffect(() => {
     if (!driveSettings.scriptUrl.trim() || !driveSettings.secretToken.trim()) return;
-    const pull = () => {
-      if (document.visibilityState !== 'visible' || Date.now() - lastPullRef.current < 60000) return;
-      lastPullRef.current = Date.now();
-      syncLatestReadingFromDrive(driveSettings)
-        .then(() => reloadAllLocalState())
-        .catch(() => {
-          lastPullRef.current = 0; // sin conexión: se reintenta al volver
-        });
+    const hayPendientes = () => Object.keys(leerPendientes()).length > 0;
+    const alVolver = () => {
+      if (document.visibilityState !== 'visible') return;
+      // Sin nada pendiente, no más de una lectura por minuto.
+      if (!hayPendientes() && Date.now() - lastPullRef.current < 60000) return;
+      void sincronizar(true);
     };
-    pull();
-    document.addEventListener('visibilitychange', pull);
-    window.addEventListener('online', pull);
+    alVolver();
+    document.addEventListener('visibilitychange', alVolver);
+    window.addEventListener('online', alVolver);
+    // En el celular el aviso de "volvió la señal" no siempre llega: se revisa cada 30 s.
+    const reintento = window.setInterval(() => {
+      if (navigator.onLine && hayPendientes()) alVolver();
+    }, 30000);
     return () => {
-      document.removeEventListener('visibilitychange', pull);
-      window.removeEventListener('online', pull);
+      document.removeEventListener('visibilitychange', alVolver);
+      window.removeEventListener('online', alVolver);
+      window.clearInterval(reintento);
     };
-  }, [driveSettings, reloadAllLocalState]);
+  }, [driveSettings, sincronizar]);
 
   // Sync latest PUENTE_VIVO_ASE & historical highlights from Google Drive
   const handleSyncFromDrive = useCallback(
@@ -272,9 +308,9 @@ export function App() {
         return;
       }
       setIsSyncingDrive(true);
-      lastPullRef.current = Date.now();
       try {
         const res = await syncLatestReadingFromDrive(cfg);
+        lastPullRef.current = Date.now();
         if (res.readings) {
           setDriveReadings(res.readings);
         }
@@ -333,10 +369,7 @@ export function App() {
         };
         handleSaveSettings(updatedCfg);
         updateUI({ cur: nextReadingId, space: 'lector' });
-        setReadingStores((prev) => ({
-          ...prev,
-          [nextReadingId]: loadReadingStore(nextReadingId),
-        }));
+        setReadingStores({});
         if (parsed) {
           setCardsDb(syncReadingCardsToDb(parsed.id, parsed.tarjetas));
         } else {
@@ -397,10 +430,7 @@ export function App() {
             return nextLib;
           });
           updateUI({ cur: parsed.id });
-          setReadingStores((prev) => ({
-            ...prev,
-            [parsed.id]: loadReadingStore(parsed.id),
-          }));
+          setReadingStores({});
           setCardsDb(syncReadingCardsToDb(parsed.id, parsed.tarjetas));
           notify(`Lectura ${parsed.id} descargada para uso offline`);
         }
@@ -457,12 +487,14 @@ export function App() {
   const handleSaveSessionToDrive = async (title: string, content: string) => {
     setIsSavingSession(true);
     try {
+      // Si quedó algo sin subir, primero se une con Drive para no pisarlo.
+      if (Object.values(leerPendientes()).some(Boolean)) await sincronizar(true);
       const res = await saveRecuerdosSessionToDrive(driveSettings, {
         readingId: activeReading.id,
         title,
         content,
-        readingState: readingStore,
-        cardsDb,
+        readingState: loadReadingStore(activeReading.id),
+        cardsDb: loadCardsDb(),
       });
       const savedTitle = res.savedFile?.title || title;
       handleUpdateReadingStore((prev) => ({
